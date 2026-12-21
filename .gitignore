@@ -2,3 +2,4 @@
 *.exe
 .env.example
 CLAUDE.md
+graphify-out/
