@@ -32,16 +32,33 @@ type CreateJobInput struct {
 	LengthMinutes int
 	Status        string
 	Recurrence    *recurrence.Rule
+	// AllowClashes creates a recurring job although later visits of it hold
+	// times that other jobs hold.
+	AllowClashes bool
+}
+
+// JobSaver saves a new job once its times are known to be free.
+// OccurrenceService satisfies it.
+type JobSaver interface {
+	SaveNewJob(ctx context.Context, job *model.Job, allowClashes bool, save func(ctx context.Context) error) error
 }
 
 type JobService struct {
 	jobs     JobRepository
 	resolver *OccurrenceResolver
 	refs     ReferenceResolver
+	saver    JobSaver
 }
 
 func NewJobService(jobs JobRepository, resolver *OccurrenceResolver, refs ReferenceResolver) *JobService {
 	return &JobService{jobs: jobs, resolver: resolver, refs: refs}
+}
+
+// WithSaver makes creating a job check its times against the other jobs'.
+// Without it jobs are saved unchecked.
+func (s *JobService) WithSaver(saver JobSaver) *JobService {
+	s.saver = saver
+	return s
 }
 
 // parseStartTime accepts "HH:MM" or "HH:MM:SS" and returns "HH:MM:SS".
@@ -55,7 +72,8 @@ func parseStartTime(s string) (string, error) {
 }
 
 // CreateJob validates the status, references, start time and recurrence and
-// saves the job.
+// saves the job, which is a 409 when the tenant has one visit at a time and its
+// times are taken.
 func (s *JobService) CreateJob(ctx context.Context, in CreateJobInput) (*model.Job, error) {
 	if in.Status == "" {
 		in.Status = StatusUnconfirmed
@@ -83,7 +101,13 @@ func (s *JobService) CreateJob(ctx context.Context, in CreateJobInput) (*model.J
 		Date: date, StartTime: start, LengthMinutes: in.LengthMinutes, Status: in.Status, Recurrence: in.Recurrence,
 		Customer: refs.Customer, Location: refs.Location, ServiceType: refs.ServiceType,
 	}
-	if err := s.jobs.Create(ctx, job); err != nil {
+	save := func(ctx context.Context) error { return s.jobs.Create(ctx, job) }
+	if s.saver == nil {
+		err = save(ctx)
+	} else {
+		err = s.saver.SaveNewJob(ctx, job, in.AllowClashes, save)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return job, nil

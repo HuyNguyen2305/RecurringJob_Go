@@ -71,12 +71,12 @@ func TestJobHandlerCreateCustomerLocationServiceAndTime(t *testing.T) {
 	t.Run("the references, start time and length reach the service", func(t *testing.T) {
 		f := &fakeJobs{}
 		r := newEngine(func(r *gin.Engine) { r.POST("/jobs", handler.NewJobHandler(f).Create) })
-		w := do(r, "POST", "/jobs", `{`+refsJSON+`,"date":"2026-10-02","startTime":"09:30","lengthMinutes":90}`)
+		w := do(r, "POST", "/jobs", `{`+refsJSON+`,"date":"2026-10-02","startTime":"09:30","lengthMinutes":90,"allowClashes":true}`)
 		if w.Code != 200 {
 			t.Fatalf("status %d: %s", w.Code, w.Body)
 		}
 		in := f.createIn
-		if in.CustomerID != cust || in.LocationID != loc || in.ServiceTypeID != svc || in.StartTime != "09:30" || in.LengthMinutes != 90 {
+		if in.CustomerID != cust || in.LocationID != loc || in.ServiceTypeID != svc || in.StartTime != "09:30" || in.LengthMinutes != 90 || !in.AllowClashes {
 			t.Fatalf("input %+v", in)
 		}
 	})

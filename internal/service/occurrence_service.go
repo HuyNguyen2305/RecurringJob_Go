@@ -88,6 +88,8 @@ type OccurrenceService struct {
 	invoices   OccurrenceInvoices
 	workOrders OccurrenceWorkOrders
 	today      TodayProvider
+	settings   SettingsReader
+	visits     VisitStore
 	now        func() time.Time
 }
 
@@ -309,6 +311,11 @@ func (s *OccurrenceService) UpdateOccurrence(ctx context.Context, jobID string, 
 	}
 
 	err = s.occs.Transaction(ctx, func(ctx context.Context) error {
+		if req.Status == StatusRescheduled {
+			if err := s.checkTimeFree(ctx, job, to); err != nil {
+				return err
+			}
+		}
 		// An invoice being created for this occurrence waits for this
 		// change (and then sees it), or this change waits for the invoice
 		// (and then voids or moves it).

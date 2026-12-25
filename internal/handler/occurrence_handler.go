@@ -15,6 +15,7 @@ import (
 // OccurrenceService is what the occurrence handler needs from the service layer.
 type OccurrenceService interface {
 	Schedule(ctx context.Context, jobID string, q service.ScheduleQuery) ([]service.ScheduleItem, error)
+	Visits(ctx context.Context, from, to time.Time) ([]service.Visit, error)
 	UpdateOccurrence(ctx context.Context, jobID string, date time.Time, req service.UpdateOccurrenceRequest) (*model.JobOccurrence, error)
 }
 
@@ -58,6 +59,39 @@ func (h *OccurrenceHandler) Schedule(c *gin.Context) {
 		return
 	}
 	ok(c, "schedule", items)
+}
+
+// Visits godoc
+// @Summary  The times all jobs' visits hold on the days from..to
+// @Tags     occurrences
+// @Produce  json
+// @Param    from query string true "YYYY-MM-DD"
+// @Param    to   query string true "YYYY-MM-DD, at most 366 days after from"
+// @Success  200 {object} map[string]any
+// @Failure  400 {object} map[string]any
+// @Router   /visits [get]
+func (h *OccurrenceHandler) Visits(c *gin.Context) {
+	from, err := optionalDate(c, "from")
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	to, err := optionalDate(c, "to")
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	visits, err := h.occs.Visits(c.Request.Context(), from, to)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	const layout = "2006-01-02T15:04:05"
+	out := make([]dto.VisitResponse, 0, len(visits))
+	for _, v := range visits {
+		out = append(out, dto.VisitResponse{JobID: v.JobID, Start: v.Start.Format(layout), End: v.End.Format(layout)})
+	}
+	ok(c, "visits", out)
 }
 
 // Update godoc

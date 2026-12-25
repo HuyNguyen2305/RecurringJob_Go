@@ -16,6 +16,7 @@ type fakeSettingsService struct {
 	err    error
 	called bool
 	tz     string
+	one    *bool
 }
 
 func (f *fakeSettingsService) Get(context.Context) (*model.TenantSettings, error) {
@@ -32,6 +33,11 @@ func (f *fakeSettingsService) UpdateTimezone(_ context.Context, tz string) (*mod
 		return nil, f.err
 	}
 	return &model.TenantSettings{ID: 1, Timezone: tz}, nil
+}
+
+func (f *fakeSettingsService) SetOneVisitAtATime(_ context.Context, on bool) (*model.TenantSettings, error) {
+	f.one = &on
+	return &model.TenantSettings{ID: 1, Timezone: f.tz, OneVisitAtATime: on}, nil
 }
 
 func (f *fakeSettingsService) TodayFor(string) time.Time {
@@ -64,8 +70,23 @@ func TestSettingsHandler(t *testing.T) {
 		}
 	})
 
+	t.Run("put sets one visit at a time only when it is sent and the zone was accepted", func(t *testing.T) {
+		f := &fakeSettingsService{}
+		if do(settingsEngine(f), "PUT", "/settings", `{"timezone":"UTC"}`); f.one != nil {
+			t.Fatal("left out, but set")
+		}
+		w := do(settingsEngine(f), "PUT", "/settings", `{"timezone":"UTC","oneVisitAtATime":true}`)
+		if data := decode(t, w)["data"].(map[string]any); w.Code != 200 || f.one == nil || !*f.one || data["oneVisitAtATime"] != true {
+			t.Fatalf("status %d body %s", w.Code, w.Body)
+		}
+		bad := &fakeSettingsService{err: apperror.Validation("unknown timezone")}
+		if w := do(settingsEngine(bad), "PUT", "/settings", `{"timezone":"x","oneVisitAtATime":true}`); w.Code != 400 || bad.one != nil {
+			t.Fatalf("status %d set=%v", w.Code, bad.one)
+		}
+	})
+
 	t.Run("put: bad bodies are 400 and never reach the service", func(t *testing.T) {
-		for name, body := range map[string]string{"no zone": `{}`, "bad json": `{`, "wrong type": `{"timezone":1}`} {
+		for name, body := range map[string]string{"no zone": `{}`, "bad json": `{`, "wrong type": `{"timezone":1}`, "wrong flag": `{"timezone":"UTC","oneVisitAtATime":"yes"}`} {
 			f := &fakeSettingsService{}
 			if w := do(settingsEngine(f), "PUT", "/settings", body); w.Code != 400 || f.called {
 				t.Errorf("%s: status %d called=%v", name, w.Code, f.called)

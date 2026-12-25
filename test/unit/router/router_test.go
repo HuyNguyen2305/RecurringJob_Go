@@ -2,12 +2,15 @@ package router_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"net/http"
 	"net/http/httptest"
 	"sort"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gin-gonic/gin"
 
 	"recurringjob/internal/common/apperror"
 	"recurringjob/internal/common/auth"
@@ -33,6 +36,10 @@ type stubOccs struct{}
 
 func (stubOccs) Schedule(context.Context, string, service.ScheduleQuery) ([]service.ScheduleItem, error) {
 	return []service.ScheduleItem{}, nil
+}
+
+func (stubOccs) Visits(context.Context, time.Time, time.Time) ([]service.Visit, error) {
+	return nil, nil
 }
 
 func (stubOccs) UpdateOccurrence(_ context.Context, id string, d time.Time, r service.UpdateOccurrenceRequest) (*model.JobOccurrence, error) {
@@ -111,14 +118,20 @@ func handlers(jobs handler.JobService) router.Handlers {
 	}
 }
 
+// testKeys are a full and a visits-only key of the business tenant_a.
+var testKeys = []auth.Key{
+	{Name: "staff", Schema: "tenant_a", Access: auth.AccessFull, Hash: sha256.Sum256([]byte("full-key"))},
+	{Name: "portal", Schema: "tenant_a", Access: auth.AccessVisits, Hash: sha256.Sum256([]byte("visits-key"))},
+}
+
 func buildRouter(jobs handler.JobService) http.Handler {
-	return router.New("default_schema", handlers(jobs))
+	return router.New(testKeys, handlers(jobs))
 }
 
 func newRouter(jobs *stubJobs) http.Handler { return buildRouter(jobs) }
 
 func TestRoutes(t *testing.T) {
-	r := router.New("s", handlers(&stubJobs{}))
+	r := router.New(testKeys, handlers(&stubJobs{}))
 	var got []string
 	for _, rt := range r.Routes() {
 		got = append(got, rt.Method+" "+rt.Path)
@@ -136,7 +149,7 @@ func TestRoutes(t *testing.T) {
 		"POST /estimates/:id/reopen",
 		"GET /invoices",
 		"GET /service-types",
-		"GET /settings",
+		"GET /settings", "GET /visits",
 		"PUT /settings",
 		"GET /invoices/:id",
 		"GET /jobs/:id/occurrences",
@@ -168,12 +181,13 @@ func TestRoutes(t *testing.T) {
 }
 
 func TestRouterBehaviour(t *testing.T) {
-	do := func(h http.Handler, method, path, body, tenant string) *httptest.ResponseRecorder {
+	do := func(h http.Handler, method, path, body, key string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
-		if tenant != "" {
-			req.Header.Set(auth.TenantHeader, tenant)
+		if key == "" {
+			key = "full-key"
 		}
+		req.Header.Set("Authorization", "Bearer "+key)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
 		return w
@@ -237,16 +251,34 @@ func TestRouterBehaviour(t *testing.T) {
 		}
 	})
 
-	t.Run("tenant schema: header wins, default otherwise", func(t *testing.T) {
+	t.Run("the key's business reaches the services", func(t *testing.T) {
 		jobs := &stubJobs{}
-		h := newRouter(jobs)
-		do(h, "GET", "/jobs/abc/occurrences", "", "tenant_x")
-		if jobs.schema != "tenant_x" {
+		do(newRouter(jobs), "GET", "/jobs/abc/occurrences", "", "")
+		if jobs.schema != "tenant_a" {
 			t.Fatalf("schema %q", jobs.schema)
 		}
-		do(h, "GET", "/jobs/abc/occurrences", "", "")
-		if jobs.schema != "default_schema" {
-			t.Fatalf("schema %q", jobs.schema)
+	})
+
+	// Every route, so that one added later is covered too.
+	t.Run("no route is served without a key, and a visits key opens only GET /visits", func(t *testing.T) {
+		r := router.New(testKeys, handlers(&stubJobs{}))
+		for _, rt := range append(r.Routes(), gin.RouteInfo{Method: "GET", Path: "/nope"}) {
+			path := strings.NewReplacer(":id", "abc", ":date", "2026-10-02").Replace(rt.Path)
+			if w := do(r, rt.Method, path, "{}", "wrong"); w.Code != 401 {
+				t.Errorf("%s %s with a wrong key: %d", rt.Method, rt.Path, w.Code)
+			}
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, httptest.NewRequest(rt.Method, path, nil))
+			if w.Code != 401 || !strings.Contains(w.Body.String(), `"success":false`) {
+				t.Errorf("%s %s without a key: %d %s", rt.Method, rt.Path, w.Code, w.Body)
+			}
+			want := 403
+			if rt.Method == "GET" && rt.Path == "/visits" {
+				want = 200
+			}
+			if w := do(r, rt.Method, path, "{}", "visits-key"); w.Code != want {
+				t.Errorf("%s %s with a visits key: %d, want %d", rt.Method, rt.Path, w.Code, want)
+			}
 		}
 	})
 
@@ -313,6 +345,10 @@ func (stubSettings) Get(context.Context) (*model.TenantSettings, error) {
 
 func (stubSettings) UpdateTimezone(_ context.Context, tz string) (*model.TenantSettings, error) {
 	return &model.TenantSettings{ID: 1, Timezone: tz}, nil
+}
+
+func (stubSettings) SetOneVisitAtATime(_ context.Context, on bool) (*model.TenantSettings, error) {
+	return &model.TenantSettings{ID: 1, Timezone: "UTC", OneVisitAtATime: on}, nil
 }
 
 func (stubSettings) TodayFor(string) time.Time { return time.Time{} }

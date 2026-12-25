@@ -25,11 +25,41 @@ type fakeOccs struct {
 	updReq    service.UpdateOccurrenceRequest
 	updErr    error
 	updCalled bool
+	from, to  time.Time
+	visitsErr error
 }
 
 func (f *fakeOccs) Schedule(_ context.Context, _ string, q service.ScheduleQuery) ([]service.ScheduleItem, error) {
 	f.query = q
 	return f.items, f.schedErr
+}
+
+func (f *fakeOccs) Visits(_ context.Context, from, to time.Time) ([]service.Visit, error) {
+	f.from, f.to = from, to
+	start := time.Date(2026, 10, 2, 23, 30, 0, 0, time.UTC)
+	return []service.Visit{{JobID: "abc", Start: start, End: start.Add(time.Hour)}}, f.visitsErr
+}
+
+func TestOccurrenceHandlerVisits(t *testing.T) {
+	get := func(f *fakeOccs, query string) *httptest.ResponseRecorder {
+		return do(newEngine(func(r *gin.Engine) { r.GET("/visits", handler.NewOccurrenceHandler(f).Visits) }), "GET", "/visits"+query, "")
+	}
+	f := &fakeOccs{}
+	w := get(f, "?from=2026-10-01&to=2026-10-03")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `{"jobId":"abc","start":"2026-10-02T23:30:00","end":"2026-10-03T00:30:00"}`) {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	if !f.from.Equal(civil.New(2026, 10, 1)) || !f.to.Equal(civil.New(2026, 10, 3)) {
+		t.Fatalf("range %v %v", f.from, f.to)
+	}
+	for _, q := range []string{"?from=x&to=2026-10-03", "?from=2026-10-01&to=x"} {
+		if w := get(&fakeOccs{}, q); w.Code != 400 {
+			t.Errorf("%s: %d", q, w.Code)
+		}
+	}
+	if w := get(&fakeOccs{visitsErr: errors.New("boom")}, "?from=2026-10-01&to=2026-10-03"); w.Code != 500 {
+		t.Errorf("service error: %d", w.Code)
+	}
 }
 
 func (f *fakeOccs) UpdateOccurrence(_ context.Context, jobID string, date time.Time, req service.UpdateOccurrenceRequest) (*model.JobOccurrence, error) {

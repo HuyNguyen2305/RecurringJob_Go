@@ -51,6 +51,24 @@ func TestSettingsRepository(t *testing.T) {
 		}
 	})
 
+	t.Run("one visit at a time is off until set, and each setting keeps the other", func(t *testing.T) {
+		db2, ctx2 := helpers.NewTestDB(t)
+		r2 := repository.NewSettingsRepository(db2)
+		if got, err := r2.Get(ctx2); err != nil || got.OneVisitAtATime {
+			t.Fatalf("got %+v err=%v", got, err)
+		}
+		helpers.MustTx(t, ctx2, db2, func(tx *gorm.DB) error { return tx.Exec(`DELETE FROM tenant_settings`).Error })
+		if got, err := r2.SetOneVisitAtATime(ctx2, true); err != nil || !got.OneVisitAtATime || got.Timezone != "UTC" {
+			t.Fatalf("without a row: %+v err=%v", got, err)
+		}
+		if got, err := r2.SetTimezone(ctx2, "Asia/Kolkata"); err != nil || !got.OneVisitAtATime {
+			t.Fatalf("got %+v err=%v", got, err)
+		}
+		if got, err := r2.SetOneVisitAtATime(ctx2, false); err != nil || got.OneVisitAtATime || got.Timezone != "Asia/Kolkata" {
+			t.Fatalf("got %+v err=%v", got, err)
+		}
+	})
+
 	t.Run("settings are per schema", func(t *testing.T) {
 		db2, ctx2 := helpers.NewTestDB(t)
 		r2 := repository.NewSettingsRepository(db2)

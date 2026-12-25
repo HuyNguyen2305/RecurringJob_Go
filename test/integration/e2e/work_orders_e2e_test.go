@@ -115,7 +115,7 @@ func TestE2EWorkOrdersAreTenantScoped(t *testing.T) {
 	db := helpers.Connect(t)
 	a, _ := helpers.NewSchema(t, db)
 	b, _ := helpers.NewSchema(t, db)
-	srv := newClientFor(t, db, a)
+	srv := newClientFor(t, db, a, b)
 	id := workOrderFor(t, srv, dailyJob(t, srv), civil.Format(civil.Today()))
 
 	inB := srv

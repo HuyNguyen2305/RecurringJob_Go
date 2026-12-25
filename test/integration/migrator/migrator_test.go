@@ -15,7 +15,7 @@ import (
 )
 
 // realMigrations are the files in the repository's migrations folder, in order.
-var realMigrations = []string{"0001_reference_data.sql", "0002_jobs_and_occurrences.sql", "0003_customer_documents.sql", "0004_tenant_settings.sql", "0005_document_lifecycle.sql", "0006_work_orders.sql", "0007_remove_in_progress.sql", "0008_gapless_invoice_numbers.sql"}
+var realMigrations = []string{"0001_reference_data.sql", "0002_jobs_and_occurrences.sql", "0003_customer_documents.sql", "0004_tenant_settings.sql", "0005_document_lifecycle.sql", "0006_work_orders.sql", "0007_remove_in_progress.sql", "0008_gapless_invoice_numbers.sql", "0009_one_visit_at_a_time.sql"}
 
 func TestMain(m *testing.M) {
 	helpers.ApplyLocalTZ()

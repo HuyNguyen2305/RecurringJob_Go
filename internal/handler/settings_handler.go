@@ -15,6 +15,7 @@ import (
 type SettingsService interface {
 	Get(ctx context.Context) (*model.TenantSettings, error)
 	UpdateTimezone(ctx context.Context, tz string) (*model.TenantSettings, error)
+	SetOneVisitAtATime(ctx context.Context, on bool) (*model.TenantSettings, error)
 	TodayFor(tz string) time.Time
 }
 
@@ -27,7 +28,7 @@ func NewSettingsHandler(settings SettingsService) *SettingsHandler {
 }
 
 // Get godoc
-// @Summary  Get the tenant settings (time zone and today's date in it)
+// @Summary  Get the tenant settings (time zone, today's date in it, one visit at a time)
 // @Tags     settings
 // @Produce  json
 // @Success  200 {object} map[string]any
@@ -42,7 +43,7 @@ func (h *SettingsHandler) Get(c *gin.Context) {
 }
 
 // Update godoc
-// @Summary  Set the tenant time zone
+// @Summary  Set the tenant time zone and whether visits are one at a time
 // @Tags     settings
 // @Accept   json
 // @Produce  json
@@ -57,6 +58,9 @@ func (h *SettingsHandler) Update(c *gin.Context) {
 		return
 	}
 	s, err := h.settings.UpdateTimezone(c.Request.Context(), req.Timezone)
+	if err == nil && req.OneVisitAtATime != nil {
+		s, err = h.settings.SetOneVisitAtATime(c.Request.Context(), *req.OneVisitAtATime)
+	}
 	if err != nil {
 		fail(c, err)
 		return

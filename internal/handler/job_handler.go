@@ -35,6 +35,7 @@ func NewJobHandler(jobs JobService) *JobHandler {
 // @Success  200 {object} map[string]any
 // @Failure  400 {object} map[string]any
 // @Failure  404 {object} map[string]any
+// @Failure  409 {object} map[string]any
 // @Router   /jobs [post]
 func (h *JobHandler) Create(c *gin.Context) {
 	var req dto.CreateJobRequest
@@ -50,7 +51,7 @@ func (h *JobHandler) Create(c *gin.Context) {
 	job, err := h.jobs.CreateJob(c.Request.Context(), service.CreateJobInput{
 		CustomerID: req.CustomerID, LocationID: req.LocationID, ServiceTypeID: req.ServiceTypeID,
 		Date: date, StartTime: req.StartTime, LengthMinutes: req.LengthMinutes,
-		Status: req.Status, Recurrence: req.Recurrence,
+		Status: req.Status, Recurrence: req.Recurrence, AllowClashes: req.AllowClashes,
 	})
 	if err != nil {
 		fail(c, err)

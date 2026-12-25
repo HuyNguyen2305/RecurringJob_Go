@@ -147,7 +147,7 @@ func TestE2ECustomersAreTenantScoped(t *testing.T) {
 	db := helpers.Connect(t)
 	a, _ := helpers.NewSchema(t, db)
 	b, _ := helpers.NewSchema(t, db)
-	inA := newClientFor(t, db, a)
+	inA := newClientFor(t, db, a, b)
 	inB := inA
 	inB.tenant = b
 

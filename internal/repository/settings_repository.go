@@ -37,11 +37,20 @@ func (r *SettingsRepository) Get(ctx context.Context) (*model.TenantSettings, er
 // SetTimezone stores the time zone, creating the row when it is missing, and
 // returns the saved settings.
 func (r *SettingsRepository) SetTimezone(ctx context.Context, tz string) (*model.TenantSettings, error) {
-	s := model.TenantSettings{ID: 1, Timezone: tz}
+	return r.set(ctx, model.TenantSettings{ID: 1, Timezone: tz}, "timezone", tz)
+}
+
+// SetOneVisitAtATime stores whether visits may not overlap, like SetTimezone.
+func (r *SettingsRepository) SetOneVisitAtATime(ctx context.Context, on bool) (*model.TenantSettings, error) {
+	return r.set(ctx, model.TenantSettings{ID: 1, OneVisitAtATime: on}, "one_visit_at_a_time", on)
+}
+
+// set changes one column of the row, or inserts s when there is no row.
+func (r *SettingsRepository) set(ctx context.Context, s model.TenantSettings, column string, value any) (*model.TenantSettings, error) {
 	err := r.WithSchema(ctx, func(tx *gorm.DB) error {
 		return tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "id"}},
-			DoUpdates: clause.Assignments(map[string]any{"timezone": tz, "updated_at": gorm.Expr("now()")}),
+			DoUpdates: clause.Assignments(map[string]any{column: value, "updated_at": gorm.Expr("now()")}),
 		}).Create(&s).Error
 	})
 	if err != nil {
