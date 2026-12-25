@@ -39,6 +39,7 @@ type ApproveEstimateInput struct {
 	StartTime     string
 	LengthMinutes int
 	Recurrence    *recurrence.Rule
+	AllowClashes  bool // see CreateJobInput
 }
 
 // PaidInvoiceChecker tells whether a job has an invoice that was ever paid
@@ -191,6 +192,7 @@ func (s *EstimateService) Approve(ctx context.Context, id string, in ApproveEsti
 		job, err := s.jobs.CreateJob(ctx, CreateJobInput{
 			CustomerID: doc.CustomerID, LocationID: doc.LocationID, ServiceTypeID: doc.ServiceTypeID,
 			Date: in.Date, StartTime: in.StartTime, LengthMinutes: in.LengthMinutes, Recurrence: in.Recurrence,
+			AllowClashes: in.AllowClashes,
 		})
 		if err != nil {
 			return err

@@ -1,6 +1,7 @@
 package e2e_test
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -27,7 +28,7 @@ const unknownID = "00000000-0000-0000-0000-0000000000ff"
 type client struct {
 	t      *testing.T
 	h      http.Handler
-	tenant string // sent as X-Tenant-Schema when set
+	tenant string // its business: the client sends that business's key
 
 	// refs, when set, are added to POST /jobs and POST /estimates bodies (and a
 	// start time and length to jobs and approvals) that do not carry them, so
@@ -61,9 +62,7 @@ func (c client) do(method, path, body string) resp {
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if c.tenant != "" {
-		req.Header.Set(auth.TenantHeader, c.tenant)
-	}
+	req.Header.Set("Authorization", "Bearer "+keyOf(c.tenant))
 	w := httptest.NewRecorder()
 	c.h.ServeHTTP(w, req)
 	out := resp{code: w.Code, raw: w.Body.String()}
@@ -75,11 +74,23 @@ func (c client) post(path, body string) resp  { return c.do("POST", path, body) 
 func (c client) get(path string) resp         { return c.do("GET", path, "") }
 func (c client) patch(path, body string) resp { return c.do("PATCH", path, body) }
 
+// keyOf is the API key the test server gives a business.
+func keyOf(schema string) string { return "key-of-" + schema }
+
+// newServer is the production server with a full key for each business.
+func newServer(db *gorm.DB, schemas ...string) http.Handler {
+	keys := make([]auth.Key, len(schemas))
+	for i, s := range schemas {
+		keys[i] = auth.Key{Name: "test-" + s, Schema: s, Access: auth.AccessFull, Hash: sha256.Sum256([]byte(keyOf(s)))}
+	}
+	return app.NewServer(db, keys)
+}
+
 func newClient(t *testing.T) (client, *gorm.DB, string) {
 	t.Helper()
 	db := helpers.Connect(t)
 	schema, _ := helpers.NewSchema(t, db)
-	c := client{t: t, h: app.NewServer(db, schema)}
+	c := client{t: t, h: newServer(db, schema), tenant: schema}
 	c.refs = seedRefs(t, c)
 	return c, db, schema
 }
@@ -342,15 +353,14 @@ func TestE2ETenantIsolation(t *testing.T) {
 	db := helpers.Connect(t)
 	schemaA, _ := helpers.NewSchema(t, db)
 	schemaB, _ := helpers.NewSchema(t, db)
-	h := app.NewServer(db, schemaA)
-	inA := client{t: t, h: h}
+	h := newServer(db, schemaA, schemaB, "t_doesnotexist")
+	inA := client{t: t, h: h, tenant: schemaA}
 	inB := client{t: t, h: h, tenant: schemaB}
 	inA.refs, inB.refs = seedRefs(t, inA), seedRefs(t, inB)
 
 	id, _ := inB.post("/jobs", `{"date":"2026-10-02"}`).expect(t, 200).obj()["id"].(string)
 	inB.get("/jobs/"+id+"/schedule").expect(t, 200)
-	inA.get("/jobs/"+id+"/schedule").expect(t, 404)                                           // default tenant A cannot see B's job
-	client{t: t, h: h, tenant: schemaA}.get("/jobs/"+id+"/schedule").expect(t, 404)           // explicit header, same result
+	inA.get("/jobs/"+id+"/schedule").expect(t, 404)                                           // A cannot see B's job
 	inA.patch("/jobs/"+id+"/occurrences/2026-10-02", `{"status":"confirmed"}`).expect(t, 404) // nor change it
 	inB.patch("/jobs/"+id+"/occurrences/2026-10-02", `{"status":"confirmed"}`).expect(t, 200)
 
@@ -361,11 +371,15 @@ func TestE2ETenantIsolation(t *testing.T) {
 	cross := fmt.Sprintf(`{"date":"2026-10-02","recurrence":{"frequency":"daily","exceptType":"frequency","exceptJobId":%q}}`, id)
 	inA.post("/jobs", cross).expect(t, 404)
 
-	t.Run("a malformed tenant header is a 400", func(t *testing.T) {
-		for _, bad := range []string{"Bad;Schema", "UPPER", "a b", `x"y`} {
-			r := client{t: t, h: h, tenant: bad}.get("/jobs/" + id + "/schedule")
-			if r.code != 400 {
-				t.Errorf("%q -> %d (%s)", bad, r.code, r.raw)
+	t.Run("the tenant header cannot reach another business", func(t *testing.T) {
+		for header, want := range map[string]int{schemaB: 403, "public": 403, "Bad;Schema": 403, schemaA: 200, "": 200} {
+			req := httptest.NewRequest("GET", "/jobs/"+idA+"/schedule", nil)
+			req.Header.Set("Authorization", "Bearer "+keyOf(schemaA))
+			req.Header.Set(auth.TenantHeader, header)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			if w.Code != want {
+				t.Errorf("%q -> %d, want %d (%s)", header, w.Code, want, w.Body)
 			}
 		}
 	})
@@ -416,8 +430,8 @@ func TestE2EInternalErrorsDoNotLeak(t *testing.T) {
 	admin := helpers.Connect(t) // owns the schema and drops it at the end
 	schema, _ := helpers.NewSchema(t, admin)
 	db := helpers.Connect(t) // the server's own connection, which this test breaks
-	h := app.NewServer(db, schema)
-	good := client{t: t, h: h}
+	h := newServer(db, schema)
+	good := client{t: t, h: h, tenant: schema}
 	good.refs = seedRefs(t, good)
 	good.post("/jobs", `{"date":"2026-10-02"}`).expect(t, 200)
 
@@ -428,9 +442,9 @@ func TestE2EInternalErrorsDoNotLeak(t *testing.T) {
 	_ = sqlDB.Close() // every later query fails with a driver error
 
 	for name, r := range map[string]resp{
-		"create":   client{t: t, h: h}.post("/jobs", fullJobBody),
-		"schedule": client{t: t, h: h}.get("/jobs/" + unknownID + "/schedule"),
-		"patch":    client{t: t, h: h}.patch("/jobs/"+unknownID+"/occurrences/2026-10-02", `{"status":"confirmed"}`),
+		"create":   client{t: t, h: h, tenant: schema}.post("/jobs", fullJobBody),
+		"schedule": client{t: t, h: h, tenant: schema}.get("/jobs/" + unknownID + "/schedule"),
+		"patch":    client{t: t, h: h, tenant: schema}.patch("/jobs/"+unknownID+"/occurrences/2026-10-02", `{"status":"confirmed"}`),
 	} {
 		lower := strings.ToLower(r.raw)
 		if r.code != 500 || !strings.Contains(r.raw, "internal server error") || strings.Contains(lower, "closed") || strings.Contains(lower, "sql") || strings.Contains(lower, "pgx") {

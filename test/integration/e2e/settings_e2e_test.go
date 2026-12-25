@@ -83,7 +83,7 @@ func TestE2ESettingsAreTenantScoped(t *testing.T) {
 	db := helpers.Connect(t)
 	a, _ := helpers.NewSchema(t, db)
 	b, _ := helpers.NewSchema(t, db)
-	inA := newClientFor(t, db, a)
+	inA := newClientFor(t, db, a, b)
 	inA.put("/settings", `{"timezone":"Pacific/Kiritimati"}`).expect(t, 200)
 
 	inB := inA

@@ -13,6 +13,7 @@ import (
 
 type fakeSettings struct {
 	tz     string
+	one    bool
 	getErr error
 	setErr error
 	saved  []string
@@ -22,7 +23,15 @@ func (f *fakeSettings) Get(context.Context) (*model.TenantSettings, error) {
 	if f.getErr != nil {
 		return nil, f.getErr
 	}
-	return &model.TenantSettings{ID: 1, Timezone: f.tz}, nil
+	return &model.TenantSettings{ID: 1, Timezone: f.tz, OneVisitAtATime: f.one}, nil
+}
+
+func (f *fakeSettings) SetOneVisitAtATime(_ context.Context, on bool) (*model.TenantSettings, error) {
+	if f.setErr != nil {
+		return nil, f.setErr
+	}
+	f.one = on
+	return &model.TenantSettings{ID: 1, Timezone: f.tz, OneVisitAtATime: on}, nil
 }
 
 func (f *fakeSettings) SetTimezone(_ context.Context, tz string) (*model.TenantSettings, error) {
@@ -32,6 +41,17 @@ func (f *fakeSettings) SetTimezone(_ context.Context, tz string) (*model.TenantS
 	f.saved = append(f.saved, tz)
 	f.tz = tz
 	return &model.TenantSettings{ID: 1, Timezone: tz}, nil
+}
+
+func TestSettingsSetOneVisitAtATime(t *testing.T) {
+	store := &fakeSettings{tz: "UTC"}
+	if got, err := service.NewSettingsService(store).SetOneVisitAtATime(context.Background(), true); err != nil || !got.OneVisitAtATime || !store.one {
+		t.Fatalf("got %+v err=%v", got, err)
+	}
+	boom := errors.New("boom")
+	if _, err := service.NewSettingsService(&fakeSettings{setErr: boom}).SetOneVisitAtATime(context.Background(), true); !errors.Is(err, boom) {
+		t.Fatalf("err=%v", err)
+	}
 }
 
 func TestSettingsUpdateTimezone(t *testing.T) {

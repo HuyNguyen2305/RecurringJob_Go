@@ -7,15 +7,16 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"recurringjob/internal/common/auth"
 	"recurringjob/internal/handler"
 	"recurringjob/internal/repository"
 	"recurringjob/internal/router"
 	"recurringjob/internal/service"
 )
 
-// NewServer builds the HTTP engine. defaultSchema is the tenant schema used
-// when a request carries no X-Tenant-Schema header.
-func NewServer(db *gorm.DB, defaultSchema string) *gin.Engine {
+// NewServer builds the HTTP engine. Every request needs one of keys, which
+// also decides its tenant.
+func NewServer(db *gorm.DB, keys []auth.Key) *gin.Engine {
 	customerRepo := repository.NewCustomerRepository(db)
 	locationRepo := repository.NewLocationRepository(db)
 	serviceTypeRepo := repository.NewServiceTypeRepository(db)
@@ -32,7 +33,8 @@ func NewServer(db *gorm.DB, defaultSchema string) *gin.Engine {
 	settingsSvc := service.NewSettingsService(settingsRepo).WithJobs(jobRepo)
 	resolver := service.NewOccurrenceResolver(jobRepo)
 	jobSvc := service.NewJobService(jobRepo, resolver, refs)
-	occSvc := service.NewOccurrenceService(jobRepo, occRepo, resolver).WithToday(settingsSvc)
+	occSvc := service.NewOccurrenceService(jobRepo, occRepo, resolver).WithToday(settingsSvc).WithOneVisitAtATime(settingsSvc, occRepo)
+	jobSvc.WithSaver(occSvc) // set late: the occurrence service is built after the job service
 	invoiceSvc := service.NewInvoiceService(invoiceRepo, jobRepo, occSvc).WithEstimates(estimateRepo)
 	workOrderSvc := service.NewWorkOrderService(workOrderRepo, jobRepo, occSvc).WithToday(settingsSvc)
 	estimateSvc := service.NewEstimateService(estimateRepo, jobSvc, refs).WithToday(settingsSvc).WithInvoices(invoiceSvc).WithReopen(jobRepo, occRepo, invoiceSvc).WithWorkOrders(workOrderSvc)
@@ -40,7 +42,7 @@ func NewServer(db *gorm.DB, defaultSchema string) *gin.Engine {
 	// occurrence service needs the invoice service (voiding), so one is set late.
 	occSvc.WithInvoices(invoiceSvc).WithWorkOrders(workOrderSvc)
 
-	return router.New(defaultSchema, router.Handlers{
+	return router.New(keys, router.Handlers{
 		Settings:     handler.NewSettingsHandler(settingsSvc),
 		Customers:    handler.NewCustomerHandler(customerSvc),
 		ServiceTypes: handler.NewServiceTypeHandler(serviceTypeSvc),

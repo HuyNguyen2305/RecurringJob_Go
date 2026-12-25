@@ -8,7 +8,6 @@ import (
 
 	"gorm.io/gorm"
 
-	"recurringjob/internal/app"
 	"recurringjob/internal/common/auth"
 	"recurringjob/internal/common/civil"
 	"recurringjob/test/helpers"
@@ -317,8 +316,8 @@ func TestE2EDocumentsAreTenantScoped(t *testing.T) {
 	db := helpers.Connect(t)
 	a, _ := helpers.NewSchema(t, db)
 	b, _ := helpers.NewSchema(t, db)
-	// The default schema is a; a request naming schema b must not see a's data.
-	srv := newClientFor(t, db, a)
+	// A request with the key of b must not see a's data.
+	srv := newClientFor(t, db, a, b)
 	id := srv.post("/estimates", draftBody).expect(t, 200).obj()["id"].(string)
 
 	inB := srv
@@ -332,9 +331,10 @@ func TestE2EDocumentsAreTenantScoped(t *testing.T) {
 
 // newClientFor serves the production router over db with schema as the
 // default tenant.
-func newClientFor(t *testing.T, db *gorm.DB, schema string) client {
+// newClientFor is a client of schema; the server also knows the keys of others.
+func newClientFor(t *testing.T, db *gorm.DB, schema string, others ...string) client {
 	t.Helper()
-	c := client{t: t, h: app.NewServer(db, schema)}
+	c := client{t: t, h: newServer(db, append(others, schema)...), tenant: schema}
 	c.refs = seedRefs(t, c)
 	return c
 }

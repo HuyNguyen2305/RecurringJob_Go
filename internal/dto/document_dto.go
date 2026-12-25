@@ -54,6 +54,9 @@ type ApproveEstimateRequest struct {
 	StartTime     string           `json:"startTime" binding:"required" example:"09:00"`
 	LengthMinutes int              `json:"lengthMinutes" binding:"required" example:"60"`
 	Recurrence    *recurrence.Rule `json:"recurrence"`
+	// AllowClashes creates a recurring job although later visits of it clash
+	// with other visits. It does not help a one-off or the first visit.
+	AllowClashes bool `json:"allowClashes"`
 }
 
 // LineItemResponse is a line item with its computed total.

@@ -21,14 +21,17 @@ type Handlers struct {
 	WorkOrders   *handler.WorkOrderHandler
 }
 
-// New builds the Gin engine with the error and tenant middlewares and the
+// New builds the Gin engine, open only to requests with one of keys, with the
+// logging, error and key middlewares and the
 // customer, service type, job, estimate and invoice routes.
-func New(defaultSchema string, h Handlers) *gin.Engine {
+func New(keys []auth.Key, h Handlers) *gin.Engine {
 	r := gin.New()
-	r.Use(gin.Recovery(), apperror.ErrorHandler(), auth.TenantSchema(defaultSchema))
+	r.Use(auth.LogChanges(), gin.Recovery(), apperror.ErrorHandler(), auth.RequireKey(keys))
 
 	r.GET("/settings", h.Settings.Get)
 	r.PUT("/settings", h.Settings.Update)
+
+	r.GET("/visits", h.Occurrences.Visits)
 
 	c := r.Group("/customers")
 	c.POST("", h.Customers.Create)

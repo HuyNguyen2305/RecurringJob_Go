@@ -16,6 +16,7 @@ const maxTimezoneLen = 64
 type SettingsStore interface {
 	Get(ctx context.Context) (*model.TenantSettings, error)
 	SetTimezone(ctx context.Context, tz string) (*model.TenantSettings, error)
+	SetOneVisitAtATime(ctx context.Context, on bool) (*model.TenantSettings, error)
 }
 
 // TodayProvider tells what the current calendar date is for the request's
@@ -92,6 +93,12 @@ func (s *SettingsService) UpdateTimezone(ctx context.Context, tz string) (*model
 		}
 	}
 	return s.store.SetTimezone(ctx, tz)
+}
+
+// SetOneVisitAtATime saves whether a visit may be put on a time another job's
+// visit holds. Visits that already overlap stay as they are.
+func (s *SettingsService) SetOneVisitAtATime(ctx context.Context, on bool) (*model.TenantSettings, error) {
+	return s.store.SetOneVisitAtATime(ctx, on)
 }
 
 // Today returns the tenant's current calendar date as a civil date. A stored

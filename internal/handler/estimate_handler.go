@@ -82,6 +82,7 @@ func (h *EstimateHandler) Approve(c *gin.Context) {
 	}
 	doc, err := h.estimates.Approve(c.Request.Context(), c.Param("id"), service.ApproveEstimateInput{
 		Date: date, StartTime: req.StartTime, LengthMinutes: req.LengthMinutes, Recurrence: req.Recurrence,
+		AllowClashes: req.AllowClashes,
 	})
 	if err != nil {
 		fail(c, err)

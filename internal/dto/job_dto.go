@@ -16,6 +16,9 @@ type CreateJobRequest struct {
 	LengthMinutes int              `json:"lengthMinutes" binding:"required" example:"60"`
 	Status        string           `json:"status" example:"unconfirmed"`
 	Recurrence    *recurrence.Rule `json:"recurrence"`
+	// AllowClashes creates a recurring job although later visits of it clash
+	// with other visits. It does not help a one-off or the first visit.
+	AllowClashes bool `json:"allowClashes"`
 }
 
 // JobResponse is a job as returned by the API.
