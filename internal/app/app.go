@@ -4,6 +4,8 @@
 package app
 
 import (
+	"context"
+
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
@@ -14,8 +16,8 @@ import (
 	"recurringjob/internal/service"
 )
 
-// NewServer builds the HTTP engine. Every request needs one of keys, which
-// also decides its tenant.
+// NewServer builds the HTTP engine. Every request but the health check
+// needs one of keys, which also decides its tenant.
 func NewServer(db *gorm.DB, keys []auth.Key) *gin.Engine {
 	customerRepo := repository.NewCustomerRepository(db)
 	locationRepo := repository.NewLocationRepository(db)
@@ -42,7 +44,16 @@ func NewServer(db *gorm.DB, keys []auth.Key) *gin.Engine {
 	// occurrence service needs the invoice service (voiding), so one is set late.
 	occSvc.WithInvoices(invoiceSvc).WithWorkOrders(workOrderSvc)
 
+	ping := func(ctx context.Context) error {
+		sqlDB, err := db.DB()
+		if err != nil {
+			return err
+		}
+		return sqlDB.PingContext(ctx)
+	}
+
 	return router.New(keys, router.Handlers{
+		Health:       handler.Health(ping),
 		Settings:     handler.NewSettingsHandler(settingsSvc),
 		Customers:    handler.NewCustomerHandler(customerSvc),
 		ServiceTypes: handler.NewServiceTypeHandler(serviceTypeSvc),

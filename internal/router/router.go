@@ -11,6 +11,7 @@ import (
 
 // Handlers are the HTTP handlers the router serves.
 type Handlers struct {
+	Health       gin.HandlerFunc
 	Settings     *handler.SettingsHandler
 	Customers    *handler.CustomerHandler
 	ServiceTypes *handler.ServiceTypeHandler
@@ -21,11 +22,14 @@ type Handlers struct {
 	WorkOrders   *handler.WorkOrderHandler
 }
 
-// New builds the Gin engine, open only to requests with one of keys, with the
+// New builds the Gin engine, open only to requests with one of keys except for
+// GET /healthz, with the
 // logging, error and key middlewares and the
 // customer, service type, job, estimate and invoice routes.
 func New(keys []auth.Key, h Handlers) *gin.Engine {
 	r := gin.New()
+	// Registered before Use, so it needs no key.
+	r.GET("/healthz", h.Health)
 	r.Use(auth.LogChanges(), gin.Recovery(), apperror.ErrorHandler(), auth.RequireKey(keys))
 
 	r.GET("/settings", h.Settings.Get)

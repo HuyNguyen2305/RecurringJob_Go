@@ -107,6 +107,7 @@ func (stubWorkOrders) Delete(context.Context, string) error { return nil }
 
 func handlers(jobs handler.JobService) router.Handlers {
 	return router.Handlers{
+		Health:       handler.Health(func(context.Context) error { return nil }),
 		Settings:     handler.NewSettingsHandler(stubSettings{}),
 		Customers:    handler.NewCustomerHandler(stubCustomers{}),
 		ServiceTypes: handler.NewServiceTypeHandler(stubTypes{}),
@@ -138,6 +139,7 @@ func TestRoutes(t *testing.T) {
 	}
 	sort.Strings(got)
 	want := []string{
+		"GET /healthz",
 		"GET /customers",
 		"GET /customers/:id",
 		"GET /customers/:id/locations",
@@ -263,6 +265,12 @@ func TestRouterBehaviour(t *testing.T) {
 	t.Run("no route is served without a key, and a visits key opens only GET /visits", func(t *testing.T) {
 		r := router.New(testKeys, handlers(&stubJobs{}))
 		for _, rt := range append(r.Routes(), gin.RouteInfo{Method: "GET", Path: "/nope"}) {
+			if rt.Path == "/healthz" { // the one open route
+				if w := do(r, rt.Method, rt.Path, "", "wrong"); w.Code != 200 {
+					t.Errorf("health check: %d", w.Code)
+				}
+				continue
+			}
 			path := strings.NewReplacer(":id", "abc", ":date", "2026-10-02").Replace(rt.Path)
 			if w := do(r, rt.Method, path, "{}", "wrong"); w.Code != 401 {
 				t.Errorf("%s %s with a wrong key: %d", rt.Method, rt.Path, w.Code)
